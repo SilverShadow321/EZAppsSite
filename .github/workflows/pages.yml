@@ -1,0 +1,53 @@
+name: Publish ezapp.store
+run-name: Publish ezapp.store - ${{ inputs.source_ref || 'main' }}
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Published SilverShadow321/EZApps commit (or main)
+        required: false
+        default: main
+permissions:
+  contents: read
+  actions: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: SilverShadow321/EZApps
+          ref: ${{ inputs.source_ref || 'main' }}
+          path: source
+          persist-credentials: false
+      - name: Verify the shared catalog and public downloads
+        working-directory: source
+        run: |
+          python3 scripts/test_privacy.py
+          python3 scripts/test_catalog_workflow.py
+          python3 scripts/verify_public.py
+          python3 scripts/check_public_identity.py
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa
+        with:
+          path: source/public
+      - name: Wait for Pages artifact metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in $(seq 1 12); do
+            count=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --jq '[.artifacts[] | select(.name == "github-pages" and .expired == false)] | length')
+            if [ "$count" = 1 ]; then exit 0; fi
+            sleep 5
+          done
+          echo 'Pages artifact metadata is not available yet.' >&2
+          exit 1
+      - id: deploy
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e
